@@ -104,7 +104,7 @@ class SquareletClient:
                 self.username, self.password
             )
         else:
-            logger.warning("_set_tokens: NO CREDENTIALS - dropping to anonymous")
+            logger.info("_set_tokens: NO CREDENTIALS - dropping to anonymous")
             self.access_token = None
             self.refresh_token = None
         if self.access_token:
