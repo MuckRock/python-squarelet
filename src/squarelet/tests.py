@@ -147,6 +147,25 @@ def test_user_agent_anonymous():
     assert "Anonymous" in client.session.headers["User-Agent"]
 
 
+def test_user_agent_follows_refresh_token_without_username(monkeypatch):
+    """A client that only has a refresh token should not stay Anonymous."""
+    client = SquareletClient(base_uri="https://example.test/api/")
+
+    def refresh(token):
+        assert token == "refresh-token"
+        return ("access-token", "next-refresh")
+
+    monkeypatch.setattr(client, "_refresh_tokens", refresh)
+    monkeypatch.setattr(client, "_lookup_username", lambda: "ada")
+    client.refresh_token = "refresh-token"
+    client._set_tokens()
+
+    ua = client.session.headers["User-Agent"]
+    assert client.username == "ada"
+    assert "ada" in ua
+    assert "Anonymous" not in ua
+
+
 def test_user_agent_authenticated(squarelet_client):
     """Authenticated client should have username in User-Agent, not 'Anonymous'"""
     ua = squarelet_client.session.headers["User-Agent"]

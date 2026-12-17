@@ -48,12 +48,10 @@ class SquareletClient:
         self.auth_uri = auth_uri or DEFAULT_AUTH_URI
         self.timeout = timeout
         self.session = requests.Session()
+        self._base_user_agent = self.session.headers.get("User-Agent", "")
         self.access_token = None
         self.refresh_token = None
         self._user_id = None
-        # Default UA for unauthenticated requests.
-        existing_ua = self.session.headers.get("User-Agent", "")
-        self.session.headers.update({"User-Agent": f"{existing_ua} Anonymous".strip()})
         self._set_tokens()
 
         # Apply rate limiting
@@ -107,15 +105,38 @@ class SquareletClient:
             logger.info("_set_tokens: NO CREDENTIALS - dropping to anonymous")
             self.access_token = None
             self.refresh_token = None
+            self.session.headers.pop("Authorization", None)
         if self.access_token:
             self.session.headers.update(
                 {"Authorization": f"Bearer {self.access_token}"}
             )
-            # Identify authed users to better manage API usage.
-            if self.username:
-                existing_ua = self.session.headers.get("User-Agent", "")
-                new_ua = existing_ua.replace("Anonymous", self.username).strip()
-                self.session.headers.update({"User-Agent": new_ua})
+            # A client built from a refresh token has no local username.
+            # Resolve one so the User-Agent is not left as Anonymous.
+            if not self.username:
+                self.username = self._lookup_username()
+        self._set_user_agent()
+
+    def _set_user_agent(self):
+        """Label the client Anonymous, or with the authenticated username."""
+        label = self.username or "Anonymous"
+        self.session.headers["User-Agent"] = f"{self._base_user_agent} {label}".strip()
+
+    def _lookup_username(self):
+        """Read the username for the current access token. None if it cannot."""
+        try:
+            response = self.requests_retry_session(session=self.session).get(
+                f"{self.base_uri}users/me/",
+                timeout=self.timeout,
+            )
+        except requests.exceptions.RequestException:
+            logger.info("could not resolve username for User-Agent")
+            return None
+        if response.status_code != 200:
+            return None
+        try:
+            return response.json().get("username")
+        except ValueError:
+            return None
 
     def _get_tokens(self, username, password):
         """Get an access and refresh token in exchange for the username and password"""
